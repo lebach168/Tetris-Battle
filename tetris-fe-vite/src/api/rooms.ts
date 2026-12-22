@@ -1,41 +1,38 @@
-import { WS_URL } from '@/config';
+import { API_URL, WS_URL } from '@/config';
 
-export type Player = { id: string; name: string };
-export type Room = { id: string; name: string; players: Player[] };
+/** A room as the server lists it. Players are ids; see `displayName`. */
+export type Room = { id: string; players: string[] };
+
+type RoomDto = { ID: string; players?: Array<{ ID: string }> };
 
 export const SEATS_PER_ROOM = 2;
 
-// The backend only knows this one test room for now.
-const TEST_ROOM = 'ABC12';
+const toRoom = (dto: RoomDto): Room => ({
+  id: dto.ID,
+  players: (dto.players ?? []).map((player) => player.ID).sort(),
+});
 
-export const matchUrl = (playerId: string) =>
-  `${WS_URL}/ws/match?roomid=${TEST_ROOM}&playerid=${encodeURIComponent(playerId)}`;
-
-// --- Placeholder data until the lobby talks to GET/POST /rooms ---
-
-export const MOCK_ROOMS: Room[] = [
-  { id: '1', name: 'ABC12', players: [{ id: 'u1', name: 'Alice' }] },
-  {
-    id: '2',
-    name: 'DEF34',
-    players: [
-      { id: 'u2', name: 'Bob' },
-      { id: 'u3', name: 'Cindy' },
-    ],
-  },
-  { id: '3', name: 'XXXXX', players: [] },
-];
-
-const fakeDelay = () => new Promise((resolve) => setTimeout(resolve, 500));
-
-/** Creates a room and returns the id to play as. */
-export async function createRoom(): Promise<string> {
-  await fakeDelay();
-  return 'anon123';
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, init);
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  return response.json();
 }
 
-/** Takes a seat in a room and returns the id to play as. */
-export async function joinRoom(_roomId: string): Promise<string> {
-  await fakeDelay();
-  return 'anon456';
+export async function listRooms(): Promise<Room[]> {
+  const { rooms } = await request<{ rooms: RoomDto[] }>('/rooms');
+  return rooms.map(toRoom).sort((a, b) => a.id.localeCompare(b.id));
 }
+
+export async function createRoom(playerId: string): Promise<Room> {
+  const { room } = await request<{ room: RoomDto }>('/rooms', {
+    method: 'POST',
+    body: JSON.stringify({ playerID: playerId, key: '' }),
+  });
+  return toRoom(room);
+}
+
+export const isFullFor = (room: Room | undefined, playerId: string) =>
+  !!room && room.players.length >= SEATS_PER_ROOM && !room.players.includes(playerId);
+
+export const matchUrl = (roomId: string, playerId: string) =>
+  `${WS_URL}/ws/match?roomid=${encodeURIComponent(roomId)}&playerid=${encodeURIComponent(playerId)}`;

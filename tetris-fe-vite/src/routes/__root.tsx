@@ -3,6 +3,7 @@ import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
 import { createRootRoute, Outlet } from '@tanstack/react-router';
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools';
+import CrashPage from '@/components/CrashPage';
 import Navbar from '@/components/Navbar';
 import './globals.css';
 import NotFoundPage from './not-found';
@@ -22,4 +23,5 @@ function RootLayout() {
 export const Route = createRootRoute({
   component: RootLayout,
   notFoundComponent: NotFoundPage,
+  errorComponent: CrashPage,
 });

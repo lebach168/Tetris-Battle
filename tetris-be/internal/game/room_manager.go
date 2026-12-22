@@ -27,7 +27,10 @@ type PlayerDTO struct {
 	ID string `json:"ID"`
 }
 
-func (r Room) ToDTO() RoomDTO {
+func (r *Room) ToDTO() RoomDTO {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
 	dto := RoomDTO{
 		ID: r.ID,
 	}
@@ -123,7 +126,7 @@ func (i *InMemoryRoomManager) JoinRoom(roomID string, key string) (RoomDTO, erro
 		return RoomDTO{}, fmt.Errorf("not found")
 	}
 	room := i.Rooms[roomID]
-	if len(room.PlayerConns) >= 2 {
+	if len(room.ToDTO().Players) >= 2 {
 		return RoomDTO{}, fmt.Errorf("room is full")
 	}
 	//check key

@@ -73,7 +73,12 @@ function clear(ctx: CanvasRenderingContext2D) {
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
-export function drawBoard(ctx: CanvasRenderingContext2D, board: BoardGrid, palette: Palette) {
+export function drawBoard(
+  ctx: CanvasRenderingContext2D,
+  board: BoardGrid,
+  palette: Palette,
+  showGhost = true,
+) {
   clear(ctx);
   const scale = Math.min(
     ctx.canvas.width / (BOARD_WIDTH * CELL),
@@ -82,8 +87,11 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: BoardGrid, palet
   const fill = createFill(ctx, scale);
   board.forEach((row, r) =>
     row.forEach((cell, c) => {
-      if (cell.type === 'ghost') drawGhost(fill, c, r);
-      else if (cell.value > 0) drawBlock(fill, c, r, cell.value, palette);
+      if (cell.type === 'ghost') {
+        if (showGhost) drawGhost(fill, c, r);
+      } else if (cell.value > 0) {
+        drawBlock(fill, c, r, cell.value, palette);
+      }
     }),
   );
 }

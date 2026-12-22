@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback } from 'react';
 import { drawBoard, type Palette } from '@/game/renderer';
+import { settings } from '@/game/settings';
 import type { BoardGrid } from '@/game/tetris';
 import GameCanvas from './GameCanvas';
 
@@ -23,7 +24,8 @@ export default function BoardCanvas({
   children?: ReactNode;
 }) {
   const draw = useCallback(
-    (ctx: CanvasRenderingContext2D) => drawBoard(ctx, source.getBoard(), palette),
+    (ctx: CanvasRenderingContext2D) =>
+      drawBoard(ctx, source.getBoard(), palette, settings.get().showGhost),
     [source, palette],
   );
   return (

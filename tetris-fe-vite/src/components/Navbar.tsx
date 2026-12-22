@@ -16,8 +16,8 @@ export default function Navbar() {
   return (
     <header className="border-b-[3px] border-line">
       <nav className="flex flex-wrap items-center justify-between gap-x-3 sm:gap-x-7 px-4 py-2 sm:px-8">
-        <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-7">
-          <Link to="/" className="flex items-center gap-3 font-pixel text-2xl">
+        <div className="contents sm:flex sm:items-center sm:gap-x-7">
+          <Link to="/" className="flex w-full items-center gap-3 font-pixel text-2xl sm:w-auto">
             <svg
               aria-hidden="true"
               viewBox="0 0 3 2"
@@ -29,9 +29,13 @@ export default function Navbar() {
             Tetris Battle
           </Link>
           <NavLink to="/room">Play</NavLink>
-          <NavLink to="/about">About</NavLink>
+          <NavLink to="/solo">Solo</NavLink>
+          <NavLink to="/about">How to play</NavLink>
         </div>
-        <NavLink to="/login">Login</NavLink>
+        <div className="contents sm:flex sm:items-center sm:gap-x-7">
+          <NavLink to="/settings">Settings</NavLink>
+          <NavLink to="/login">Login</NavLink>
+        </div>
       </nav>
     </header>
   );

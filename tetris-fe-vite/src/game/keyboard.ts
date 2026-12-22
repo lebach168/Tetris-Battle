@@ -1,14 +1,5 @@
 import type { InputBuffer } from '@/game/protocol';
-
-const KEY_DOWN: Record<string, keyof InputBuffer> = {
-  ' ': 'space',
-  ArrowDown: 'down',
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  ArrowUp: 'rotate',
-  z: 'rrotate',
-  c: 'hold',
-};
+import { ACTIONS, normalizeKey, settings } from '@/game/settings';
 
 export function createInputBuffer(): InputBuffer {
   return {
@@ -29,16 +20,20 @@ export function clearInputBuffer(buffer: InputBuffer) {
 
 /** Writes key presses into the buffer until the returned function is called. */
 export function listenToKeyboard(buffer: InputBuffer): () => void {
+  const { keys } = settings.get();
+  const actionFor = new Map(ACTIONS.map((action) => [keys[action], action]));
+
   const onKeyDown = (event: KeyboardEvent) => {
-    const input = KEY_DOWN[event.key];
-    if (!input) return;
-    // Stop Space and the arrows from scrolling the page or pressing a focused button.
-    if (event.key === ' ' || event.key.startsWith('Arrow')) event.preventDefault();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const action = actionFor.get(normalizeKey(event.key));
+    if (!action) return;
+    // Stop game keys from scrolling the page or pressing a focused button.
+    event.preventDefault();
     if (event.repeat) return;
-    buffer[input] = true;
+    buffer[action] = true;
   };
   const onKeyUp = (event: KeyboardEvent) => {
-    if (event.key === 'ArrowDown') buffer.downOff = true;
+    if (normalizeKey(event.key) === keys.down) buffer.downOff = true;
   };
 
   document.addEventListener('keydown', onKeyDown);

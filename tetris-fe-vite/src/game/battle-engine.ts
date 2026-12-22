@@ -1,5 +1,6 @@
 import {
   applyBlockOnBoard,
+  countFullRows,
   createEmptyBoard,
   findLandingPosition,
   hasCollision,
@@ -33,7 +34,11 @@ export type FrameHistory = {
   onGround: boolean;
   dropSpeed: number;
   timestamp: number;
+  stats: BattleStats;
 };
+
+/** Counted for display only. The rules never read them. */
+export type BattleStats = { lines: number; pieces: number };
 
 export type BattlePhase = 'idle' | 'playing' | 'paused' | 'over';
 
@@ -63,6 +68,7 @@ export class BattleEngine extends Emitter {
   private gravityTimer = 0;
   private lockTimer = 0;
   private onGround = false;
+  private stats: BattleStats = { lines: 0, pieces: 0 };
   private dropSpeed: number = DropSpeed.DropLevel(LEVEL);
 
   // Inputs. Replay has its own buffer so it never touches keys pressed meanwhile.
@@ -87,6 +93,9 @@ export class BattleEngine extends Emitter {
   getBoard = () => this.visibleBoard;
   getHold = () => this.prediction.state.holdBlock;
   getSeconds = () => Math.floor(this.frameCounter / TICK_RATE);
+  getMilliseconds = () => Math.round(this.frameCounter * TICK_INTERVAL_MS);
+  getLines = () => this.stats.lines;
+  getPieces = () => this.stats.pieces;
   /** The n-th upcoming piece, 1 being the next one. 0 when there is none yet. */
   getNext = (n: number): Tetromino | 0 => {
     const { listBlock, blockIndex } = this.prediction.state;
@@ -107,6 +116,11 @@ export class BattleEngine extends Emitter {
   unpause = () => {
     this.setPaused(false);
     this.send({ type: 'unpause', payload: {} });
+  };
+
+  /** Ends the game early, for modes with a goal. */
+  finish = () => {
+    this.setPhase('over');
   };
 
   dispose = () => {
@@ -223,6 +237,7 @@ export class BattleEngine extends Emitter {
     this.lockTimer = entry.lockTime;
     this.onGround = entry.onGround;
     this.dropSpeed = entry.dropSpeed;
+    this.stats = entry.stats;
     this.replayIndex = idx;
   }
 
@@ -316,6 +331,7 @@ export class BattleEngine extends Emitter {
       lockTime: this.lockTimer,
       onGround: this.onGround,
       dropSpeed,
+      stats: this.stats,
     };
   }
 
@@ -375,6 +391,10 @@ export class BattleEngine extends Emitter {
 
     const committedBoard = structuredClone(state.board);
     applyBlockOnBoard(committedBoard, landingRow, state.cCol, state.activeBlock!);
+    this.stats = {
+      lines: this.stats.lines + countFullRows(committedBoard),
+      pieces: this.stats.pieces + 1,
+    };
     this.prediction.applyAction({ type: 'commit', payload: { committedBoard } });
     this.checkGameOver();
     this.onGround = false;
