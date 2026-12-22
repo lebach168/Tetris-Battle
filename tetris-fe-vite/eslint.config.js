@@ -13,7 +13,7 @@ export default tseslint.config([
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
-      reactHooks.configs['recommended-latest'],
+      reactHooks.configs.flat['recommended-latest'],
       reactRefresh.configs.vite,
     ],
     languageOptions: {
@@ -25,6 +25,16 @@ export default tseslint.config([
       '@typescript-eslint/no-unused-vars': 'off',
       'no-unused-vars': 'off',
       'react/prop-types': 'off',
+    },
+  },
+  {
+    // Route files only export the route. TanStack Router's Vite plugin hot reloads its component.
+    files: ['src/routes/**/*.tsx'],
+    rules: {
+      'react-refresh/only-export-components': [
+        'error',
+        { extraHOCs: ['createFileRoute', 'createRootRoute'] },
+      ],
     },
   },
 ]);
