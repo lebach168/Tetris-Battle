@@ -1,14 +1,14 @@
-import { CardLogin } from "@/components/LoginCard";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from '@tanstack/react-router';
+import LoginCard from '@/components/LoginCard';
 
-function LoginPage(){
-    return(
-      <>
-      <CardLogin />
-      </>
-    )
-}
-
-export const Route = createFileRoute("/login")({
+export const Route = createFileRoute('/login')({
   component: LoginPage,
 });
+
+function LoginPage() {
+  return (
+    <div className="flex justify-center px-4 py-14">
+      <LoginCard />
+    </div>
+  );
+}
