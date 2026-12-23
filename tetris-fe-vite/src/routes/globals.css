@@ -20,6 +20,20 @@
   color-scheme: light;
   /* Tall enough to play, short enough that the whole well fits on screen. */
   --board-width: clamp(170px, min(calc((100dvh - 156px) / 2), calc(100vw - 226px)), 360px);
+  /* A replay fits two boards side by side, with the playback bar under them. */
+  --replay-room: 60px;
+  --replay-board-width: clamp(
+    120px,
+    min(calc((100dvh - 372px) / 2), calc((100vw - var(--replay-room)) / 2)),
+    340px
+  );
+}
+
+/* From here on, the hold and next boxes stand beside the boards. */
+@media (width >= 64rem) {
+  :root {
+    --replay-room: 640px;
+  }
 }
 
 body {
@@ -51,5 +65,36 @@ body {
   &:focus-visible {
     outline: 2px solid var(--color-ink);
     outline-offset: -6px;
+  }
+}
+
+/* A range input with no track of its own: the thumb is a full-height playhead. */
+@utility playhead {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+  &::-webkit-slider-runnable-track {
+    height: 100%;
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 3px;
+    height: 100%;
+    background: var(--color-ink);
+  }
+  &::-moz-range-track {
+    height: 100%;
+    background: transparent;
+  }
+  &::-moz-range-thumb {
+    width: 3px;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-ink);
   }
 }

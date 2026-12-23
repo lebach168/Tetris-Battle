@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { drawPiece, PLAYER_PALETTE } from '@/game/renderer';
+import { drawPiece, type Palette, PLAYER_PALETTE } from '@/game/renderer';
 import type { Tetromino } from '@/game/tetris';
 import GameCanvas from './GameCanvas';
 
@@ -8,10 +8,10 @@ const PIECE_NAMES = ['empty', 'I', 'O', 'T', 'Z', 'L', 'S', 'J'];
 // A piece only changes through props, so there is nothing to subscribe to.
 const noUpdates = () => () => {};
 
-function Piece({ piece }: { piece: Tetromino | 0 }) {
+function Piece({ piece, palette }: { piece: Tetromino | 0; palette: Palette }) {
   const draw = useCallback(
-    (ctx: CanvasRenderingContext2D) => drawPiece(ctx, piece, PLAYER_PALETTE),
-    [piece],
+    (ctx: CanvasRenderingContext2D) => drawPiece(ctx, piece, palette),
+    [piece, palette],
   );
   return (
     <GameCanvas
@@ -26,16 +26,18 @@ function Piece({ piece }: { piece: Tetromino | 0 }) {
 export default function PieceBox({
   title,
   pieces,
+  palette = PLAYER_PALETTE,
 }: {
   title: string;
   pieces: Array<Tetromino | 0>;
+  palette?: Palette;
 }) {
   return (
     <section aria-label={title}>
       <h2 className="mb-2.5 font-pixel text-lg leading-7">{title}</h2>
       <div className="w-20 border-[6px] border-ink-soft bg-black sm:w-[108px]">
         {pieces.map((piece, i) => (
-          <Piece key={i} piece={piece} />
+          <Piece key={i} piece={piece} palette={palette} />
         ))}
       </div>
     </section>
