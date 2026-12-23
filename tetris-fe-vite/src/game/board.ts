@@ -189,6 +189,9 @@ export const getTetrominoTypeFromShape = (shape: number[][]): Tetromino => {
   return 1 as Tetromino; // default to I if not found
 };
 
+export const countFullRows = (board: BoardGrid) =>
+  board.filter((row) => row.every((cell) => cell.value !== 0)).length;
+
 export const clearLines = (curBoard: BoardGrid) => {
   // const rows= curBoard.length;
   const cols = BOARD_WIDTH;

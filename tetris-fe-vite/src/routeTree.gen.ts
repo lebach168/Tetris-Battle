@@ -13,6 +13,8 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RoomRouteImport } from './routes/room'
+import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SoloRouteImport } from './routes/solo'
 import { Route as MatchIdRouteImport } from './routes/match/$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +37,16 @@ const RoomRoute = RoomRouteImport.update({
   path: '/room',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SoloRoute = SoloRouteImport.update({
+  id: '/solo',
+  path: '/solo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MatchIdRoute = MatchIdRouteImport.update({
   id: '/match/$id',
   path: '/match/$id',
@@ -46,6 +58,8 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/login': typeof LoginRoute
   '/room': typeof RoomRoute
+  '/settings': typeof SettingsRoute
+  '/solo': typeof SoloRoute
   '/match/$id': typeof MatchIdRoute
 }
 export interface FileRoutesByTo {
@@ -53,6 +67,8 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/login': typeof LoginRoute
   '/room': typeof RoomRoute
+  '/settings': typeof SettingsRoute
+  '/solo': typeof SoloRoute
   '/match/$id': typeof MatchIdRoute
 }
 export interface FileRoutesById {
@@ -61,14 +77,25 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/login': typeof LoginRoute
   '/room': typeof RoomRoute
+  '/settings': typeof SettingsRoute
+  '/solo': typeof SoloRoute
   '/match/$id': typeof MatchIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/about' | '/login' | '/room' | '/match/$id'
+  fullPaths:
+    '/' | '/about' | '/login' | '/room' | '/settings' | '/solo' | '/match/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/about' | '/login' | '/room' | '/match/$id'
-  id: '__root__' | '/' | '/about' | '/login' | '/room' | '/match/$id'
+  to: '/' | '/about' | '/login' | '/room' | '/settings' | '/solo' | '/match/$id'
+  id:
+    | '__root__'
+    | '/'
+    | '/about'
+    | '/login'
+    | '/room'
+    | '/settings'
+    | '/solo'
+    | '/match/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -76,6 +103,8 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   LoginRoute: typeof LoginRoute
   RoomRoute: typeof RoomRoute
+  SettingsRoute: typeof SettingsRoute
+  SoloRoute: typeof SoloRoute
   MatchIdRoute: typeof MatchIdRoute
 }
 
@@ -109,6 +138,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RoomRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/solo': {
+      id: '/solo'
+      path: '/solo'
+      fullPath: '/solo'
+      preLoaderRoute: typeof SoloRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/match/$id': {
       id: '/match/$id'
       path: '/match/$id'
@@ -124,6 +167,8 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   LoginRoute: LoginRoute,
   RoomRoute: RoomRoute,
+  SettingsRoute: SettingsRoute,
+  SoloRoute: SoloRoute,
   MatchIdRoute: MatchIdRoute,
 }
 export const routeTree = rootRouteImport

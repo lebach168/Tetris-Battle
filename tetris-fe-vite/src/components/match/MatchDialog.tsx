@@ -1,76 +1,69 @@
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
 import Button from '@/components/ui/Button';
 import { buttonClass } from '@/components/ui/button-class';
-import Panel from '@/components/ui/Panel';
-import type { BattlePhase } from '@/game/battle-engine';
+import type { BattleEngine } from '@/game/battle-engine';
 import type { SocketStatus } from '@/game/socket';
-
-function Dialog({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
-  return (
-    <div className="absolute inset-0 flex items-center justify-center p-3">
-      <Panel className="w-full max-w-[244px]">
-        <div className="flex flex-col gap-3 text-center" role="status">
-          <h2 className="font-pixel text-3xl">{title}</h2>
-          <p className="text-[15px]">{text}</p>
-          {children}
-        </div>
-      </Panel>
-    </div>
-  );
-}
+import { useEngine } from '@/hooks/useEngine';
+import BoardDialog from './BoardDialog';
+import InviteBox from './InviteBox';
+import ResultStats from './ResultStats';
 
 /** What sits over the player's board whenever they are not playing. */
 export default function MatchDialog({
-  phase,
+  engine,
   connection,
-  startRefused,
-  onStart,
-  onResume,
+  roomId,
+  opponentName,
 }: {
-  phase: BattlePhase;
+  engine: BattleEngine;
   connection: SocketStatus;
-  startRefused: boolean;
-  onStart: () => void;
-  onResume: () => void;
+  roomId: string;
+  /** Null while the other seat is empty. */
+  opponentName: string | null;
 }) {
+  const phase = useEngine(engine, engine.getPhase);
+
   if (phase === 'playing') return null;
   if (phase === 'paused') {
     return (
-      <Dialog title="Paused" text="The match is on hold.">
-        <Button onClick={onResume}>Resume</Button>
-      </Dialog>
+      <BoardDialog title="Paused" text="The match is on hold.">
+        <Button onClick={engine.unpause}>Resume</Button>
+        <Link to="/room" className={buttonClass('ground')}>
+          Leave
+        </Link>
+      </BoardDialog>
     );
   }
   if (phase === 'over') {
     return (
-      <Dialog title="Game over" text="Your stack reached the top.">
+      <BoardDialog title="You lost" text="Your stack reached the top.">
+        <ResultStats engine={engine} />
         <Link to="/room" className={buttonClass()}>
           Back to rooms
         </Link>
-      </Dialog>
+      </BoardDialog>
     );
   }
   if (connection === 'connecting') {
-    return <Dialog title="Connecting" text="Looking for the game server." />;
+    return <BoardDialog title="Connecting" text="Looking for the game server." />;
   }
   if (connection === 'closed') {
     return (
-      <Dialog title="No connection" text="The game server did not answer.">
+      <BoardDialog title="No connection" text="The game server did not answer.">
         <Button onClick={() => window.location.reload()}>Try again</Button>
-      </Dialog>
+      </BoardDialog>
+    );
+  }
+  if (opponentName === null) {
+    return (
+      <BoardDialog title="Waiting" text="Send a friend this room.">
+        <InviteBox roomId={roomId} />
+      </BoardDialog>
     );
   }
   return (
-    <Dialog
-      title={startRefused ? 'Waiting' : 'Ready?'}
-      text={
-        startRefused
-          ? 'The match needs two players. Start again once someone joins.'
-          : 'Either player can start the match.'
-      }
-    >
-      <Button onClick={onStart}>Start</Button>
-    </Dialog>
+    <BoardDialog title="Ready?" text={`${opponentName} is here. Either of you can start.`}>
+      <Button onClick={engine.start}>Start</Button>
+    </BoardDialog>
   );
 }

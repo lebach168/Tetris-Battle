@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"log"
 	"math/big"
+	"sync"
 )
 
 const letters = "abcdefghijklmnopqrstxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -12,6 +13,7 @@ type Room struct {
 	ID          string
 	Key         string
 	PlayerConns map[string]*PlayerConn // map[playerId] *PlayerConn
+	mu          sync.RWMutex           // guards PlayerConns: the room goroutine writes it, the lobby reads it
 	join        chan *PlayerConn
 	leave       chan *PlayerConn
 	broadcast   chan Packet
@@ -33,13 +35,17 @@ func (r *Room) listenAndServe() {
 	for {
 		select {
 		case pConn := <-r.join:
+			r.mu.Lock()
 			r.PlayerConns[pConn.ID] = pConn
+			r.mu.Unlock()
 			log.Printf("[ws][room:%s] %s joined, num players: %v ", r.ID, pConn.ID, len(r.PlayerConns))
 
 			//fmt.Println(player.ID)//for debug
 		case playerConn := <-r.leave:
 			if conn, ok := r.PlayerConns[playerConn.ID]; ok && playerConn == conn && conn != nil {
+				r.mu.Lock()
 				delete(r.PlayerConns, playerConn.ID)
+				r.mu.Unlock()
 				if len(r.PlayerConns) == 0 {
 					close(r.stop)
 				}
@@ -62,7 +68,9 @@ func (r *Room) listenAndServe() {
 				default: //send channel is blocked
 					log.Printf("Drop message for %s: outbound full", pConn.ID)
 					close(pConn.send)
+					r.mu.Lock()
 					delete(r.PlayerConns, pConn.ID)
+					r.mu.Unlock()
 				}
 
 			}
