@@ -134,22 +134,22 @@ func newStubRoomManager() *game.InMemoryRoomManager {
 		{
 			ID:  "ABC12",
 			Key: "key-1",
-			PlayerConns: map[*game.PlayerConn]bool{
-				{ID: "anon123"}: true,
+			PlayerConns: map[string]*game.PlayerConn{
+				"anon123": {ID: "anon123"},
 			},
 		},
 		{
 			ID:  "DEF34",
 			Key: "key-2",
-			PlayerConns: map[*game.PlayerConn]bool{
-				{ID: "player-2"}: true,
-				{ID: "player-3"}: true,
+			PlayerConns: map[string]*game.PlayerConn{
+				"player-2": {ID: "player-2"},
+				"player-3": {ID: "player-3"},
 			},
 		},
 		{
 			ID:          "XYZ00",
 			Key:         "key-3",
-			PlayerConns: make(map[*game.PlayerConn]bool), // empty room
+			PlayerConns: make(map[string]*game.PlayerConn), // empty room
 		},
 	}
 	for _, room := range rooms {

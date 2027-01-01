@@ -5,152 +5,281 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
+const (
+	// The server plays on without a client whose inputs are this many frames late.
+	maxInputDelay = 4
+	// A client may run this far ahead of the server clock.
+	maxInputLead = TICK
+	// How often each player gets a snapshot, even when nothing went wrong.
+	snapshotEvery = TICK
+)
+
+// What the other player is told about someone.
+const (
+	statusHere         = "here"
+	statusAway         = "away" // the tab is hidden
+	statusDisconnected = "disconnected"
+)
+
+// Game runs one match. A single goroutine ticks both players, and mu guards all of
+// its state. The room goroutine must never wait for mu, because a tick can be
+// waiting for the room to take a packet.
 type Game struct {
-	players     map[string]*FrameExecutor
-	isPlaying   bool
-	delayBuffer int //fixed value, refactor later
+	mu          sync.Mutex
+	players     []*FrameExecutor // in no particular order, always two during a match
+	tickFrame   int
+	paused      bool
+	winner      string
+	playing     atomic.Bool
+	send        func(Packet)
+	isConnected func(playerId string) bool
+	done        <-chan struct{} // closed when the room closes
 }
+
 type FrameExecutor struct {
 	playerId string
-	gl       *GameLoop
 	frames   *FrameQueue
+	opponent *FrameExecutor
 	/*
-		If the gap between curFrame and gl.tickFrame becomes large because the client hasn't sent periodic
+		If the gap between netFrame and the game's tickFrame becomes large because the client hasn't sent periodic
 		updates—  the server will auto simulate the frames state for that duration.
 	*/
 	netFrame  int //last frame received from client
 	listBlock []int
-	opponentC chan Attack
-	mu        sync.Mutex
+
+	isAway        bool   // the client said its tab is hidden
+	status        string // isAway plus whether the socket is there
+	needsSnapshot bool
+	missedEnd     bool // was not connected when the match ended
+
+	// The client's clock when it last sent something, and when that arrived.
+	clientTime   int64
+	clientSeenAt time.Time
 }
 
 func NewFrameExecutor(playerId string) *FrameExecutor {
 	return &FrameExecutor{
 		playerId:  playerId,
 		frames:    NewQueue(QUEUE_SIZE),
-		netFrame:  0,
+		netFrame:  1,
 		listBlock: make([]int, 0),
+		status:    statusHere,
 	}
 }
 
 var ErrGameOver = errors.New("game over")
 var ErrOutOfRange = errors.New("out of range")
 
-func NewGame() *Game {
-	return &Game{
-		players:     map[string]*FrameExecutor{},
-		isPlaying:   false,
-		delayBuffer: 4, //2 frames
-
-	}
+func NewGame(send func(Packet), isConnected func(string) bool, done <-chan struct{}) *Game {
+	return &Game{send: send, isConnected: isConnected, done: done}
 }
-func (g *Game) Rematch() {
-	//TODO gọi lại Init -> start lại match mới
-}
-func (g *Game) Init(broadcast chan Packet, conns map[string]*PlayerConn, sender string) {
-	playerCount := 0
-	for playerId, conn := range conns {
-		g.players[playerId] = NewFrameExecutor(playerId)
-		if conn != nil {
-			playerCount++
-		}
-	}
-	if playerCount < 2 {
-		var packet Packet
-		body := NewMessage("start")
-		body.Error = "cannot start"
-		packet.body = MarshalMessage(body)
-		packet.directId = sender
-		broadcast <- packet
 
+func (g *Game) IsPlaying() bool {
+	return g.playing.Load()
+}
+
+// PlayerIDs lists who is in the running match, connected or not.
+func (g *Game) PlayerIDs() []string {
+	if !g.IsPlaying() {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	ids := make([]string, 0, len(g.players))
+	for _, exec := range g.players {
+		ids = append(ids, exec.playerId)
+	}
+	return ids
+}
+
+// Start begins a match between playerIds, unless one is already running.
+func (g *Game) Start(playerIds []string, sender string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.playing.Load() {
+		return
+	}
+	if len(playerIds) != 2 {
+		msg := NewMessage("start")
+		msg.Error = "cannot start"
+		g.send(Packet{directId: sender, body: MarshalMessage(msg)})
 		return
 	}
 
 	//init data for game state: list block for player
-	for pId, exec := range g.players {
+	g.players = nil
+	for _, playerId := range playerIds {
+		exec := NewFrameExecutor(playerId)
 		exec.listBlock = GenerateList_7bag(exec.listBlock, 1000)
-		exec.gl = NewGameLoop(exec.onUpdate, exec.recordInputs, exec.receiveGarbage)
-		list := exec.listBlock
-		body := NewMessage("start")
-		body.Payload.ListBlock = list
-		var packet Packet
-		packet.directId = pId
-
-		packet.body = MarshalMessage(body)
-
-		broadcast <- packet
+		exec.frames.data[0] = NewBoardState(CreateEmptyBoard(), 0, Tetromino[exec.listBlock[0]], 0, 0, 4, true, DROPSPEED,
+			make(InputBuffer), 0, false)
+		g.players = append(g.players, exec)
 	}
-outer:
-	for p1, exec := range g.players {
-		for p2, exec2 := range g.players {
-			if p1 != p2 {
-				exec.opponentC = exec2.gl.attacked
-				exec2.opponentC = exec.gl.attacked
-				break outer
+	g.players[0].opponent, g.players[1].opponent = g.players[1], g.players[0]
+	g.tickFrame = 0
+	g.paused = false
+	g.winner = ""
+	g.playing.Store(true)
+
+	for _, exec := range g.players {
+		msg := NewMessage("start")
+		msg.Payload.ListBlock = exec.listBlock
+		g.send(Packet{directId: exec.playerId, body: MarshalMessage(msg)})
+	}
+	go g.run()
+}
+
+func (g *Game) run() {
+	ticker := time.NewTicker(time.Second / TICK)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if !g.tick() {
+				return
 			}
+		case <-g.done:
+			g.playing.Store(false)
+			return
 		}
 	}
-	//startTime := time.Now().Add(time.Second * 2).UnixMilli()
-	//body.Payload.StartAt = startTime
-	//init first state at tickFrame 0
-
 }
-func (g *Game) StartGame(broadcast chan Packet) {
-	for _, exec := range g.players {
-		list := exec.listBlock
-		firstState := NewBoardState(CreateEmptyBoard(), 0, Tetromino[list[0]], 0, 0, 4, true, DROPSPEED,
-			make(InputBuffer), 0, false)
-		exec.frames.data[0] = firstState
-		exec.netFrame = 1
-		go exec.gl.Run(broadcast)
+
+// tick moves both players one frame on. It returns false once the match is over.
+func (g *Game) tick() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.paused {
+		return true
 	}
+	for _, exec := range g.players {
+		exec.status = g.statusOf(exec)
+		if err := exec.advance(g.tickFrame); errors.Is(err, ErrGameOver) {
+			g.finish(exec.opponent)
+			return false
+		}
+	}
+	for _, exec := range g.players {
+		if g.tickFrame%3 == 0 {
+			g.sendOpponentView(exec)
+		}
+		if exec.needsSnapshot || g.tickFrame%snapshotEvery == 0 {
+			g.sendSnapshot(exec, false)
+		}
+	}
+	g.tickFrame++
+	return true
+}
 
+func (g *Game) statusOf(exec *FrameExecutor) string {
+	switch {
+	case !g.isConnected(exec.playerId):
+		return statusDisconnected
+	case exec.isAway:
+		return statusAway
+	default:
+		return statusHere
+	}
 }
-func (g *Game) computeDelayBuffer(msg Message, broadcast chan Packet) {
-	msg.Type = "ping"
-	now := time.Now().UnixMilli()
-	var packet Packet
-	msg.Timestamp = now
-	broadcast <- packet
+
+func (g *Game) finish(winner *FrameExecutor) {
+	g.winner = winner.playerId
+	g.playing.Store(false)
+	for _, exec := range g.players {
+		g.sendOpponentView(exec)
+		exec.missedEnd = !g.isConnected(exec.playerId)
+		g.sendEnd(exec)
+	}
 }
-func (exec *FrameExecutor) onUpdate(broadcast chan Packet) {
-	frameQueue := exec.frames
+
+func (g *Game) find(playerId string) *FrameExecutor {
+	for _, exec := range g.players {
+		if exec.playerId == playerId {
+			return exec
+		}
+	}
+	return nil
+}
+
+// RecordInputs takes the keys a client pressed, frame by frame.
+func (g *Game) RecordInputs(playerId string, inputs []Input, latestFrame int, clientTime int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	exec := g.find(playerId)
+	if exec == nil || !g.playing.Load() {
+		return
+	}
+	exec.seen(clientTime)
+	exec.recordInputs(inputs, min(latestFrame, g.tickFrame+maxInputLead))
+}
+
+// SetAway records whether a player's tab is hidden. The match goes on either way.
+func (g *Game) SetAway(playerId string, isAway bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if exec := g.find(playerId); exec != nil {
+		exec.isAway = isAway
+	}
+}
+
+// Resync answers a client that lost track of the match: after a frozen tab, a new
+// connection or a page reload.
+func (g *Game) Resync(playerId string, clientTime int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	exec := g.find(playerId)
+	if exec == nil {
+		return
+	}
+	exec.seen(clientTime)
+	if g.playing.Load() {
+		g.sendSnapshot(exec, true)
+		return
+	}
+	// A finished match is shown once to whoever missed the end, then it is gone.
+	if exec.missedEnd {
+		exec.missedEnd = false
+		g.sendSnapshot(exec, true)
+		g.sendOpponentView(exec.opponent)
+		g.sendEnd(exec)
+	}
+}
+
+func (g *Game) SetPaused(playerId string, paused bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.find(playerId) == nil || !g.playing.Load() || g.paused == paused {
+		return
+	}
+	g.paused = paused
+	msg := NewMessage("unpause")
+	if paused {
+		msg = NewMessage("pause")
+	}
+	g.send(Packet{excludeId: playerId, body: MarshalMessage(msg)})
+}
+
+// seen remembers the client's clock, so that a snapshot can carry it back and the
+// client can tell how old the snapshot is.
+func (exec *FrameExecutor) seen(clientTime int64) {
+	exec.clientTime = clientTime
+	exec.clientSeenAt = time.Now()
+}
+
+// advance plays up to the last frame the client sent, or up to the clock without it.
+func (exec *FrameExecutor) advance(tickFrame int) error {
 	//update current tickFrame if client inactive in sending messages
-
-	if exec.netFrame+4 < exec.gl.tickFrame {
+	if exec.netFrame+maxInputDelay < tickFrame {
 		exec.netFrame++
 	}
-	//update tickFrame depends on state.curFrame
-	err := exec.computeBatchFrames(frameQueue.simFrame+1, exec.netFrame, broadcast) //
-	if errors.Is(err, ErrGameOver) {
-		//todo stop cho cả 2 players
-		exec.Stop()
-		var packet Packet
-		msg := NewMessage("gameover")
-		msg.PlayerId = "winner id"
-		packet.body = MarshalMessage(msg)
-		broadcast <- packet
-	}
-	if exec.gl.tickFrame%3 == 0 {
-		msg := NewMessage("opponent") //temp type
-		var packet Packet
-		ps, err := frameQueue.Get(frameQueue.simFrame)
-		if err != nil || ps == nil {
-			log.Printf("something wrong with BoardState %s\n", err.Error())
-		}
-		msg.Payload.BoardState = BoardStateDTO{ps.board, ps.block.shape, ps.cRow, ps.cCol}
-		msg.Payload.LatestFrame = frameQueue.simFrame
-		packet.excludeId = exec.playerId
-		packet.body = MarshalMessage(msg)
-		broadcast <- packet
-	}
-
+	return exec.computeBatchFrames(exec.frames.simFrame+1, exec.netFrame)
 }
 
-func (exec *FrameExecutor) computeBatchFrames(fromFrame, toFrame int, broadcast chan Packet) error {
+func (exec *FrameExecutor) computeBatchFrames(fromFrame, toFrame int) error {
 
 	fq := exec.frames // frame queue
 
@@ -174,19 +303,18 @@ func (exec *FrameExecutor) computeBatchFrames(fromFrame, toFrame int, broadcast 
 			TakeGarbage(garbage, bs.board)
 			bs.cRow = max(1, bs.cRow-garbage)
 			if garbage > 0 {
-				msg := NewMessage("garbage-sync")
-				var packet Packet
-				msg.Payload.BoardState = BoardStateDTO{bs.board, bs.block.shape, bs.cRow, bs.cCol}
-				msg.Payload.LatestFrame = frame - 1
-				packet.directId = exec.playerId
-				packet.body = MarshalMessage(msg)
-				broadcast <- packet
-
+				//client ko tự đoán được garbage (cột trống là random) => gửi lại state
+				exec.needsSnapshot = true
 			}
 
 			if CheckGameOver(bs.board, bs.block.shape, bs.cRow, bs.cCol) {
-				return errors.New("game over")
+				fq.Forward() // keep the final board, so both players see how it ended
+				return ErrGameOver
 			}
+		}
+		if exec.status != statusHere && bs.dropSpeed == SOFT_DROP {
+			//rời tab lúc đang giữ phím xuống thì client ko nhận được keyup
+			bs.dropSpeed = DROPSPEED
 		}
 		//apply input
 		input := bs.inputBuffer
@@ -224,6 +352,7 @@ func (exec *FrameExecutor) computeBatchFrames(fromFrame, toFrame int, broadcast 
 				PlaceBlock(bs.board, bs.block.shape, bs.cRow, bs.cCol)
 				//clear lines then reset timer spawn new piece(block)
 				lines := ClearLines(bs.board)
+				bs.countPiece(lines)
 				b2bType := "none"
 				if hasSpin {
 					b2bType = fmt.Sprintf("spin-%t:%d", hasSpin, lines)
@@ -250,7 +379,7 @@ func (exec *FrameExecutor) computeBatchFrames(fromFrame, toFrame int, broadcast 
 					// send message to client
 					if bs.send > 0 {
 						fmt.Printf("[%s] send garbage at frame: %d \n", exec.playerId, frame)
-						exec.opponentC <- Attack{lines: bs.send, atFrame: frame}
+						exec.opponent.receiveGarbage(Attack{lines: bs.send, atFrame: frame})
 					}
 					bs.send = 0
 				}
@@ -258,7 +387,8 @@ func (exec *FrameExecutor) computeBatchFrames(fromFrame, toFrame int, broadcast 
 				SpawnNewPiece(exec.listBlock, bs)
 				//check game over
 				if CheckGameOver(bs.board, bs.block.shape, bs.cRow, bs.cCol) {
-					return errors.New("game over")
+					fq.Forward()
+					return ErrGameOver
 				}
 			}
 		}
@@ -269,75 +399,32 @@ func (exec *FrameExecutor) computeBatchFrames(fromFrame, toFrame int, broadcast 
 	return nil
 }
 
-// record inputs store inputBuffer event correspond tickFrame # and  server
-func (exec *FrameExecutor) recordInputs(inputs []Input, latestFrame int, broadcast chan Packet) {
+// recordInputs stores the keys at their frames and moves netFrame on.
+func (exec *FrameExecutor) recordInputs(inputs []Input, latestFrame int) {
 	//ghi nhận lại inputBuffer và kể cả tickFrame ko có inputBuffer của client
 	//=> để server biết được cần phải update state tới tickFrame nào
-	var packet Packet
-	msg := NewMessage("input-server")
-	fqueue := exec.frames
-
 	for _, input := range inputs {
-
-		serverConfirmedKeys := []string{}
-		frame := input.Frame
-		keys := input.Keys
-		ps, err := fqueue.Get(frame)
-		if err != nil {
-			if frame < exec.netFrame {
-				//log.Printf("Input at frame %d arrived late — skip. Current server frame: %d", frame, exec.netFrame)
+		ps, err := exec.frames.Get(input.Frame)
+		if err != nil || input.Frame <= exec.frames.simFrame {
+			// That frame is already played or too far off. The client has to drop the keys too.
+			if len(input.Keys) > 0 {
+				log.Printf("[%s] input at frame %d rejected, server is at %d", exec.playerId, input.Frame, exec.frames.simFrame)
+				exec.needsSnapshot = true
 			}
-
-			if errors.Is(err, ErrOutOfRange) {
-				log.Printf("invalid frame counter:%d something wrong \n", frame)
-			}
-			//TODO sync clock message here
-			return
+			continue
 		}
-		if ps == nil {
-			log.Printf("frame %d : nil player state, something went wrong!\n", frame)
-			return
-		}
-
 		ps.inputBuffer = InputBuffer{}
-		for _, key_event := range keys {
-			ps.inputBuffer[key(key_event)] = true
+		for _, keyEvent := range input.Keys {
+			ps.inputBuffer[key(keyEvent)] = true
 		}
-		for k, v := range ps.inputBuffer {
-			if v == true {
-				serverConfirmedKeys = append(serverConfirmedKeys, string(k))
-			}
-		}
-
-		if len(serverConfirmedKeys) > 0 {
-			msg.Payload.Inputs = append(msg.Payload.Inputs, Input{Frame: frame, Keys: serverConfirmedKeys})
-		}
-
 	}
-
-	exec.mu.Lock()
-	exec.netFrame = latestFrame
-	exec.mu.Unlock()
-	if len(msg.Payload.Inputs) > 0 {
-		packet.body = MarshalMessage(msg)
-		broadcast <- packet
-	}
-
+	exec.netFrame = max(exec.netFrame, latestFrame)
 }
+
 func (exec *FrameExecutor) receiveGarbage(atk Attack) {
-	exec.frames.GarbageUpcoming(atk.atFrame, atk.lines)
-}
-func (g *Game) Pause() {
-	for _, exec := range g.players {
-		exec.gl.pause <- struct{}{}
+	// Never land it on a frame this player has already played.
+	atFrame := max(atk.atFrame, exec.frames.simFrame-INCOMING+1)
+	if err := exec.frames.GarbageUpcoming(atFrame, atk.lines); err != nil {
+		log.Printf("[%s] lost %d garbage lines: %s", exec.playerId, atk.lines, err)
 	}
-
-}
-func (g *Game) Unpause() {
-	for _, exec := range g.players {
-		exec.gl.resume <- struct{}{}
-	}
-}
-func (exec *FrameExecutor) Stop() {
-	exec.gl.quit <- struct{}{}
 }

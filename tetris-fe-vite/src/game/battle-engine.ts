@@ -3,15 +3,15 @@ import {
   countFullRows,
   createEmptyBoard,
   findLandingPosition,
+  getTetrominoTypeFromShape,
   hasCollision,
 } from '@/game/board';
 import { Emitter } from '@/game/emitter';
 import { clearInputBuffer, createInputBuffer, listenToKeyboard } from '@/game/keyboard';
-import { type BoardState, MovementPrediction } from '@/game/prediction';
-import type { InputBuffer, WsMessage } from '@/game/protocol';
+import { MovementPrediction } from '@/game/prediction';
+import type { InputBuffer, Snapshot, WsMessage } from '@/game/protocol';
 import {
   type BoardGrid,
-  type Cell,
   DropSpeed,
   keys,
   LockDelay,
@@ -22,20 +22,21 @@ import {
 const TICK_RATE = 30;
 const TICK_INTERVAL_MS = 1000 / TICK_RATE;
 const NET_SEND_EVERY = 2;
-const HISTORY_MAX_SIZE = 100;
+/** Frames of our own keys kept to put back on top of a snapshot. */
+const KEYS_KEPT = 150;
+/**
+ * After a longer gap, ask the server instead of playing to catch up. Snapshots come every
+ * second, so a hidden tab that still gets them never reaches this.
+ */
+const MAX_GAP_MS = 1500;
+/** With no answer after this long, the connection is taken for dead. */
+const SYNC_TIMEOUT_MS = 3000;
+/** How far the frame counter may be from where the server needs it. */
+const MAX_BEHIND = 3;
+const MAX_AHEAD = 20;
 const LEVEL = 0;
 
-export type FrameHistory = {
-  frame: number;
-  state: BoardState;
-  inputs: string[];
-  gravityTime: number;
-  lockTime: number;
-  onGround: boolean;
-  dropSpeed: number;
-  timestamp: number;
-  stats: BattleStats;
-};
+type FrameKeys = { keys: string[]; frame: number };
 
 /** Counted for display only. The rules never read them. */
 export type BattleStats = { lines: number; pieces: number; score: number };
@@ -49,9 +50,12 @@ export type BattlePhase = 'idle' | 'playing' | 'paused' | 'over';
 const visibleRows = (board: BoardGrid): BoardGrid => board.slice(2, 2 + VISIBLE_HEIGHT);
 
 /**
- * The player's side of a match: fixed 30 ticks/s loop, input handling, local
- * prediction, and replay when the server disagrees. It has no React in it. The UI
- * subscribes to it and reads the getters.
+ * The player's side of a match: fixed 30 ticks/s loop, input handling and local
+ * prediction. It has no React in it. The UI subscribes to it and reads the getters.
+ *
+ * In an online match the server has the last word. It sends snapshots, and the engine
+ * puts the keys pressed since then back on top. That also brings a player back after
+ * the browser froze the tab. Without `online` nobody else is there to decide.
  */
 export class BattleEngine extends Emitter {
   private readonly prediction = new MovementPrediction();
@@ -75,25 +79,30 @@ export class BattleEngine extends Emitter {
   private stats: BattleStats = { lines: 0, pieces: 0, score: 0 };
   private dropSpeed: number = DropSpeed.DropLevel(LEVEL);
 
-  // Inputs. Replay has its own buffer so it never touches keys pressed meanwhile.
   private readonly inputBuffer = createInputBuffer();
-  private readonly replayInputBuffer = createInputBuffer();
-  private pendingInputs: Array<{ keys: string[]; frame: number }> = [];
+  private pendingInputs: FrameKeys[] = [];
 
-  // Reconciling with the server
-  private history: FrameHistory[] = [];
-  private inputDesync = false;
-  private replayFromFrame = 0;
-  private replayIndex: number | null = null;
+  // Keeping up with the server
+  private readonly online: { onStalled: () => void } | null;
+  private recentKeys: FrameKeys[] = [];
+  /** When we asked for a snapshot. Null while in sync, Infinity while there is no connection. */
+  private syncingSince: number | null = null;
+  /** Topped out here. The server still has to confirm it. */
+  private isToppedOut = false;
+  private winner: string | null = null;
 
-  constructor(send: (msg: WsMessage) => void) {
+  constructor(send: (msg: WsMessage) => void, online?: { onStalled: () => void }) {
     super();
     this.send = send;
+    this.online = online ?? null;
   }
 
   // --- Read by the UI ---
 
   getPhase = () => this.phase;
+  isSyncing = () => this.syncingSince !== null;
+  /** Player id of the winner, once the server has called the match. */
+  getWinner = () => this.winner;
   getBoard = () => this.visibleBoard;
   getHold = () => this.prediction.state.holdBlock;
   getSeconds = () => Math.floor(this.frameCounter / TICK_RATE);
@@ -130,6 +139,15 @@ export class BattleEngine extends Emitter {
     this.setPhase('over');
   };
 
+  /** Stops playing until the server says where the match is now. */
+  resync = () => {
+    this.hold(Date.now());
+    this.send({ type: 'resync', timestamp: Date.now() });
+  };
+
+  /** Stops playing because the connection is gone. */
+  disconnect = () => this.hold(Infinity);
+
   dispose = () => {
     if (this.startTimeout) clearTimeout(this.startTimeout);
     this.startTimeout = null;
@@ -147,11 +165,13 @@ export class BattleEngine extends Emitter {
       case 'unpause':
         this.setPaused(false);
         break;
-      case 'input-server':
-        this.checkInputsSync(msg);
+      case 'snapshot':
+        this.applySnapshot(msg);
         break;
-      case 'garbage-sync':
-        this.checkGarbageSync(msg);
+      case 'gameover':
+        this.winner = msg.playerid ?? null;
+        this.syncingSince = null;
+        this.setPhase('over');
         break;
     }
   };
@@ -173,7 +193,6 @@ export class BattleEngine extends Emitter {
 
   private startLoop() {
     this.lastFrameTime = performance.now();
-    this.gravityTimer = 0;
     this.stopKeyboard = listenToKeyboard(this.inputBuffer);
     this.animationFrameId = requestAnimationFrame(this.loop);
   }
@@ -193,175 +212,90 @@ export class BattleEngine extends Emitter {
     const listBlock = (msg.payload?.listBlock ?? []) as Tetromino[];
     const delay = startAt ? Math.max(0, startAt - Date.now()) : 0;
 
+    this.syncingSince = null;
     this.startTimeout = setTimeout(() => {
       this.prediction.applyAction({ type: 'start', payload: { listBlock } });
       this.updateVisibleBoard();
       this.setPhase('playing');
     }, delay);
-
-    this.send({ type: 'start', payload: {}, timestamp: Date.now() });
   }
 
   // --- Loop ---
 
   private loop = (timestamp: number) => {
-    const delta = timestamp - this.lastFrameTime;
-    this.lastFrameTime = timestamp;
-    this.accumulatedTime += delta;
+    // A snapshot can set lastFrameTime a little after this frame's timestamp.
+    const delta = Math.max(0, timestamp - this.lastFrameTime);
+    this.lastFrameTime = Math.max(this.lastFrameTime, timestamp);
 
-    if (this.inputDesync) this.rewindForReplay(timestamp);
-    // While replaying, ticks re-run history and nothing is sent to the server.
-    let syncing = this.inputDesync;
-
-    let ticked = false;
-    while (this.accumulatedTime >= TICK_INTERVAL_MS) {
-      this.accumulatedTime -= TICK_INTERVAL_MS;
-      ticked = true;
-      if (syncing && this.replayIndex !== null) syncing = this.replayTick(this.replayIndex);
-      else this.liveTick(timestamp, syncing);
-    }
-
-    if (ticked) {
-      this.updateVisibleBoard();
-      this.emit();
+    if (this.online && this.syncingSince === null && delta > MAX_GAP_MS) this.resync();
+    if (this.syncingSince === null) this.playFor(delta);
+    else if (Date.now() - this.syncingSince > SYNC_TIMEOUT_MS) {
+      this.disconnect();
+      this.online?.onStalled();
     }
     // The phase can change inside a tick, when the player tops out.
     if (this.phase === 'playing') this.animationFrameId = requestAnimationFrame(this.loop);
   };
 
-  /** Goes back to the first frame the server disagreed with, if it is still in history. */
-  private rewindForReplay(timestamp: number) {
-    const idx = this.history.findIndex((h) => h.frame === this.replayFromFrame);
-    if (idx < 0) return;
-
-    const entry = this.history[idx];
-    // Anchor on the end of the previous frame, or one tick earlier when there is none.
-    const anchor = idx > 0 ? this.history[idx - 1].timestamp : entry.timestamp - TICK_INTERVAL_MS;
-    this.accumulatedTime = Math.max(0, timestamp - anchor);
-
-    this.restoreBoardState(entry.state);
-    this.gravityTimer = entry.gravityTime;
-    this.lockTimer = entry.lockTime;
-    this.onGround = entry.onGround;
-    this.dropSpeed = entry.dropSpeed;
-    this.stats = entry.stats;
-    this.replayIndex = idx;
-  }
-
-  private restoreBoardState(snapshot: BoardState) {
-    const state = this.prediction.state;
-    const copy = structuredClone(snapshot);
-    state.board = copy.board;
-    state.activeBlock = copy.activeBlock;
-    state.cCol = copy.cCol;
-    state.cRow = copy.cRow;
-    state.blockIndex = copy.blockIndex;
-    state.canHold = copy.canHold;
-    state.holdBlock = copy.holdBlock;
-  }
-
-  private liveTick(timestamp: number, syncing: boolean) {
-    const frame = ++this.frameCounter;
-    const inputs = keys.filter((key) => this.inputBuffer[key]) as string[];
-    this.pendingInputs.push({ keys: inputs, frame });
-
-    if (!syncing && frame % NET_SEND_EVERY === 0) {
-      this.send({ type: 'inputs', payload: { inputs: this.pendingInputs, latestFrame: frame } });
-      this.pendingInputs = [];
+  private playFor(ms: number) {
+    this.accumulatedTime += ms;
+    if (this.accumulatedTime < TICK_INTERVAL_MS) return;
+    while (this.accumulatedTime >= TICK_INTERVAL_MS) {
+      this.accumulatedTime -= TICK_INTERVAL_MS;
+      this.liveTick();
     }
-
-    this.applyInputs(this.inputBuffer);
-    const dropSpeed = this.dropSpeed;
-    this.advancePiece();
-
-    this.trimHistory();
-    this.history.push({
-      ...this.snapshot(dropSpeed),
-      frame,
-      inputs,
-      // Real start time of the frame, without the time left over for the next one.
-      timestamp: timestamp - this.accumulatedTime,
-    });
+    this.updateVisibleBoard();
+    this.emit();
   }
 
-  /** Re-runs one frame of history. Returns false once it has caught up. */
-  private replayTick(index: number): boolean {
-    const buffer = this.replayInputBuffer;
-    clearInputBuffer(buffer);
-    for (const key of this.history[index].inputs) {
-      switch (key) {
-        case 'rotate_right':
-          buffer.rotate = true;
-          break;
-        case 'rotate_left':
-          buffer.rrotate = true;
-          break;
-        case 'left':
-        case 'right':
-        case 'down':
-        case 'downOff':
-        case 'space':
-        case 'hold':
-          buffer[key] = true;
-          break;
+  private liveTick() {
+    const frame = ++this.frameCounter;
+    const pressed = keys.filter((key) => this.inputBuffer[key]) as string[];
+    clearInputBuffer(this.inputBuffer);
+
+    if (this.online) {
+      const entry = { keys: pressed, frame };
+      this.recentKeys.push(entry);
+      if (this.recentKeys.length > KEYS_KEPT) this.recentKeys.shift();
+      this.pendingInputs.push(entry);
+      if (frame % NET_SEND_EVERY === 0) {
+        this.send({
+          type: 'inputs',
+          payload: { inputs: this.pendingInputs, latestFrame: frame },
+          timestamp: Date.now(),
+        });
+        this.pendingInputs = [];
       }
     }
+    this.playFrame(pressed);
+  }
 
-    this.applyInputs(buffer);
-    const dropSpeed = this.dropSpeed;
+  private playFrame(pressed: string[]) {
+    if (this.isToppedOut) return;
+    this.applyInputs(pressed);
     this.advancePiece();
-
-    this.trimHistory();
-    // The entry is gone when trimming shifted the newest frame out from under the index.
-    const entry = this.history[index];
-    if (entry) this.history[index] = { ...entry, ...this.snapshot(dropSpeed) };
-    this.replayIndex = index + 1;
-
-    if (this.replayIndex < this.history.length) return true;
-
-    const last = this.history[this.history.length - 1];
-    if (last) this.frameCounter = last.frame + 1;
-    this.inputDesync = false;
-    this.replayFromFrame = 0;
-    this.replayIndex = null;
-    return false;
-  }
-
-  private trimHistory() {
-    if (this.history.length > HISTORY_MAX_SIZE) this.history.shift();
-  }
-
-  private snapshot(dropSpeed: number) {
-    return {
-      state: structuredClone(this.prediction.state),
-      gravityTime: this.gravityTimer,
-      lockTime: this.lockTimer,
-      onGround: this.onGround,
-      dropSpeed,
-      stats: this.stats,
-    };
   }
 
   // --- One tick ---
 
   /** Order matters: move, rotate, soft drop, hold, hard drop. */
-  private applyInputs(buffer: InputBuffer) {
+  private applyInputs(pressed: string[]) {
+    const has = (key: keyof InputBuffer) => pressed.includes(key);
     const press = (key: string) =>
       this.prediction.applyAction({ type: 'key_event', payload: { key } });
 
-    if (buffer.left) press('left');
-    if (buffer.right) press('right');
-    if (buffer.rotate) press('rotate_right');
-    if (buffer.rrotate) press('rotate_left');
-    if (buffer.down) this.dropSpeed = DropSpeed.SoftDrop;
-    if (buffer.downOff) this.dropSpeed = DropSpeed.DropLevel(LEVEL);
-    if (buffer.hold) press('hold');
-    if (buffer.space) {
+    if (has('left')) press('left');
+    if (has('right')) press('right');
+    if (has('rotate')) press('rotate_right');
+    else if (has('rrotate')) press('rotate_left');
+    if (has('down')) this.dropSpeed = DropSpeed.SoftDrop;
+    if (has('downOff')) this.dropSpeed = DropSpeed.DropLevel(LEVEL);
+    if (has('hold')) press('hold');
+    if (has('space')) {
       press('space');
       this.onGround = true;
       this.lockTimer = LockDelay;
     }
-    clearInputBuffer(buffer);
   }
 
   private advancePiece() {
@@ -413,7 +347,9 @@ export class BattleEngine extends Emitter {
 
   private checkGameOver() {
     const { board, activeBlock } = this.prediction.state;
-    if (activeBlock && hasCollision(board, activeBlock, 0, 4)) this.setPhase('over');
+    if (!activeBlock || !hasCollision(board, activeBlock, 0, 4)) return;
+    if (this.online) this.isToppedOut = true;
+    else this.setPhase('over');
   }
 
   private updateVisibleBoard() {
@@ -423,58 +359,85 @@ export class BattleEngine extends Emitter {
     this.visibleBoard = visibleRows(copy);
   }
 
-  // --- Server messages ---
+  // --- Keeping up with the server ---
 
-  /** Compares the inputs the server confirmed with ours and schedules a replay on a mismatch. */
-  private checkInputsSync(msg: WsMessage) {
-    const records = msg.payload?.inputs;
-    if (!Array.isArray(records)) return;
-
-    for (const { frame, keys: serverKeys } of records) {
-      if (!Array.isArray(serverKeys)) continue;
-      const entry = this.history.find((h) => h.frame === frame);
-      if (!entry) continue;
-
-      const equal =
-        entry.inputs.length === serverKeys.length &&
-        entry.inputs.every((key) => serverKeys.includes(key));
-      if (equal) continue;
-
-      entry.inputs = serverKeys.slice();
-      // Later mismatches are covered by the replay from the earliest one.
-      if (!this.inputDesync) {
-        this.inputDesync = true;
-        this.replayFromFrame = frame;
-      }
-      console.debug('[battle] input mismatch at frame', frame);
-    }
+  private hold(since: number) {
+    this.syncingSince = since;
+    this.recentKeys = [];
+    this.pendingInputs = [];
+    clearInputBuffer(this.inputBuffer);
+    this.emit();
   }
 
-  /** Puts the server's garbage rows into history, then replays from the next frame. */
-  private checkGarbageSync(msg: WsMessage) {
-    const payload = msg.payload;
-    if (!payload?.state?.board) return;
+  private applySnapshot(msg: WsMessage) {
+    const snapshot = msg.payload?.snapshot;
+    const listBlock = msg.payload?.listBlock as Tetromino[] | undefined;
+    if (!snapshot || this.phase === 'over') return;
+    // A reloaded page knows nothing yet, so it also needs the piece list.
+    if (this.phase === 'idle' && !listBlock) return;
 
-    const frame = payload.latestFrame ?? 0;
-    const entry = this.history.find((h) => h.frame === frame);
-    if (!entry) {
-      console.warn(`[battle] garbage sync: frame ${frame} not found in history`);
+    // The server sends back our own clock, moved on by the time it held on to it.
+    // It is 0 until the server has heard from us.
+    const sentAt = msg.timestamp || Date.now();
+    const roundTrip = Math.max(0, Date.now() - sentAt);
+    const wasSyncing = this.syncingSince !== null;
+    if (this.syncingSince !== null) {
+      if (sentAt < this.syncingSince) return; // older than our question
+    } else if (roundTrip > MAX_GAP_MS && this.phase === 'playing') {
+      this.resync(); // it waited in the queue of a frozen tab
       return;
     }
 
-    const { canHold, holdBlock, blockIndex, listBlock } = entry.state;
-    entry.state = {
-      board: payload.state.board.map((row) => row.map((value): Cell => ({ value }))),
-      cCol: payload.state.cCol ?? entry.state.cCol,
-      cRow: payload.state.cRow ?? entry.state.cRow,
-      canHold,
-      holdBlock,
-      blockIndex,
-      listBlock,
-    };
+    if (listBlock) this.prediction.state.listBlock = listBlock;
+    this.restore(snapshot);
 
-    this.inputDesync = true;
-    this.replayFromFrame = frame + 1;
-    this.replayIndex = null; // set by the loop once it finds the frame
+    // Our frames have to reach the server about when its own clock gets there.
+    const target = snapshot.tick + Math.ceil(roundTrip / TICK_INTERVAL_MS);
+    const isOff =
+      wasSyncing ||
+      this.frameCounter < Math.max(snapshot.frame, target - MAX_BEHIND) ||
+      this.frameCounter > target + MAX_AHEAD;
+    if (isOff) {
+      const isUseful = ({ frame }: FrameKeys) =>
+        frame > snapshot.frame && frame <= this.frameCounter;
+      this.frameCounter = Math.max(snapshot.frame, target);
+      this.accumulatedTime = 0;
+      this.lastFrameTime = performance.now();
+      this.pendingInputs = this.pendingInputs.filter(isUseful);
+      this.recentKeys = this.recentKeys.filter(isUseful);
+    }
+
+    const keysAt = new Map(this.recentKeys.map((entry) => [entry.frame, entry.keys]));
+    for (let frame = snapshot.frame + 1; frame <= this.frameCounter; frame++) {
+      this.playFrame(keysAt.get(frame) ?? []);
+    }
+
+    this.syncingSince = null;
+    this.updateVisibleBoard();
+    if (this.phase === 'idle') this.setPhase('playing');
+    // Otherwise it may have left the server before our own pause got there.
+    if (wasSyncing) this.setPaused(snapshot.paused);
+    this.emit();
+  }
+
+  private restore(snapshot: Snapshot) {
+    const state = this.prediction.state;
+    state.board = snapshot.board.map((row) => row.map((value) => ({ value })));
+    state.activeBlock = {
+      type: getTetrominoTypeFromShape(snapshot.block),
+      shape: snapshot.block,
+      form: snapshot.form,
+    };
+    state.cRow = snapshot.cRow;
+    state.cCol = snapshot.cCol;
+    state.blockIndex = snapshot.blockIndex;
+    state.holdBlock = snapshot.holdBlock;
+    state.canHold = snapshot.canHold;
+    this.gravityTimer = snapshot.gravityTime;
+    this.lockTimer = snapshot.lockTime;
+    this.onGround = snapshot.onGround;
+    this.dropSpeed = snapshot.dropSpeed;
+    this.stats = { lines: snapshot.lines, pieces: snapshot.pieces, score: snapshot.score };
+    this.isToppedOut = false;
   }
 }

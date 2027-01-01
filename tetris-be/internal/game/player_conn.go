@@ -16,7 +16,8 @@ type PlayerConn struct {
 	// The websocket connection.
 	conn *websocket.Conn
 	// Buffered channel of outbound messages
-	send chan []byte
+	send     chan []byte
+	isClosed bool // send is closed. Only the room goroutine touches this.
 }
 
 func NewPlayerConn(ID string, room *Room, conn *websocket.Conn) *PlayerConn {
@@ -58,8 +59,8 @@ Message Flow:
 	      ↓
 	   p.conn.ReadMessage()
 	      ↓
-	   handleMessage() ==> r.Game.receiveInput(tickFrame, inputBuffer)
-	  ==> apply inputBuffer in gameloop.onUpdate()
+	   handleMessage() ==> r.game.RecordInputs(inputs, latestFrame)
+	  ==> apply inputBuffer in game.tick()
 	      ↓
 	   room.broadcast <- (all or exclude sender)
 	      ↓
@@ -78,7 +79,10 @@ const (
 
 func (p *PlayerConn) Read() {
 	defer func() {
-		p.r.leave <- p
+		select {
+		case p.r.leave <- p:
+		case <-p.r.stop:
+		}
 		p.conn.Close()
 	}()
 	p.conn.SetReadLimit(maxMessageSize)
@@ -161,27 +165,28 @@ func (p *PlayerConn) Write() {
 func (p *PlayerConn) handleMessage(raw []byte) {
 
 	var msg Message
-	err := json.Unmarshal(raw, &msg)
-	if err != nil {
-		//
+	if err := json.Unmarshal(raw, &msg); err != nil {
+		log.Printf("[ws][%s] bad message: %v", p.ID, err)
+		return
 	}
 
 	//exclude message
 	switch msg.Type {
 
 	case "inputs":
-		p.r.game.players[p.ID].gl.input <- msg
-
-	case "ping":
-		p.r.game.computeDelayBuffer(msg, p.r.broadcast)
-	case "start":
-		p.r.game.StartGame(p.r.broadcast)
+		p.r.game.RecordInputs(p.ID, msg.Payload.Inputs, msg.Payload.LatestFrame, msg.Timestamp)
+	case "resync":
+		p.r.game.Resync(p.ID, msg.Timestamp)
+	case "away":
+		p.r.game.SetAway(p.ID, true)
+	case "back":
+		p.r.game.SetAway(p.ID, false)
 	case "ready":
-		p.r.game.Init(p.r.broadcast, p.r.PlayerConns, p.ID)
+		p.r.game.Start(p.r.connectedIDs(), p.ID)
 	case "pause":
-		p.r.game.Pause()
+		p.r.game.SetPaused(p.ID, true)
 	case "unpause":
-		p.r.game.Unpause()
+		p.r.game.SetPaused(p.ID, false)
 	default:
 		log.Printf("unkown type message: %v \n", msg)
 		break
@@ -208,6 +213,8 @@ type Message struct {
 		BoardState  BoardStateDTO `json:"state,omitempty"`
 		Inputs      []Input       `json:"inputs,omitempty"`
 		StartAt     int64         `json:"startAt,omitempty"`
+		Status      string        `json:"status,omitempty"`
+		Snapshot    *SnapshotDTO  `json:"snapshot,omitempty"`
 	} `json:"payload"`
 	Timestamp int64  `json:"timestamp"`
 	Error     string `json:"error,omitempty"`
