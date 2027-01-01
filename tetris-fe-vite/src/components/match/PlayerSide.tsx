@@ -5,7 +5,9 @@ import { PLAYER_PALETTE } from '@/game/renderer';
 import { PAUSE_KEY } from '@/game/settings';
 import type { Tetromino } from '@/game/tetris';
 import { useEngine } from '@/hooks/useEngine';
+import { useSettings } from '@/hooks/useSettings';
 import BoardCanvas from './BoardCanvas';
+import GameboySide from './GameboySide';
 import PieceBox from './PieceBox';
 import PlayerName from './PlayerName';
 
@@ -61,6 +63,7 @@ export default function PlayerSide({
   goal?: number;
   children?: ReactNode;
 }) {
+  const { look } = useSettings();
   const phase = useEngine(engine, engine.getPhase);
   const isPaused = phase === 'paused';
 
@@ -74,6 +77,13 @@ export default function PlayerSide({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [engine]);
 
+  if (look === 'gameboy') {
+    return (
+      <GameboySide engine={engine} name={name} goal={goal}>
+        {children}
+      </GameboySide>
+    );
+  }
   return (
     <section aria-label="Your side" className="flex gap-3 sm:gap-5">
       <div className="flex flex-col gap-6">

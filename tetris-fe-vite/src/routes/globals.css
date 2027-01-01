@@ -18,6 +18,7 @@
 
 :root {
   color-scheme: light;
+  --on-board: #fff;
   /* Tall enough to play, short enough that the whole well fits on screen. */
   --board-width: clamp(170px, min(calc((100dvh - 156px) / 2), calc(100vw - 226px)), 360px);
 }
@@ -26,6 +27,28 @@ body {
   background: var(--color-ground);
   color: var(--color-ink);
   font-family: var(--font-sans);
+}
+
+/* Style 2. Recolours whatever is inside, dialogs over the board included. */
+[data-look='gameboy'] {
+  --color-surface: #e1eeb0;
+  --color-ground: #cbd99a;
+  --color-ground-deep: #b9c886;
+  --color-ink: #191919;
+  --color-ink-soft: #304550;
+  --color-line: #304550;
+  --font-pixel: 'Ubuntu', system-ui, sans-serif;
+  --on-board: var(--color-ink);
+}
+
+/* The console is two boards wide: a board with a half-board panel on each side. */
+.gameboy {
+  --board-width: clamp(150px, min(calc((100dvh - 124px) / 2), calc((100vw - 30px) / 2)), 360px);
+}
+
+/* Side panels are measured in thirtieths of a cell, so they scale with the board. */
+.gameboy-panel {
+  --spacing: calc(var(--board-width) / 300);
 }
 
 /* Corners cut by one 3px pixel. */

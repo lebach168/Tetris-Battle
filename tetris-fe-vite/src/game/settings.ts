@@ -15,8 +15,13 @@ export const ACTION_LABELS: Record<Action, string> = {
 
 export type KeyBindings = Record<Action, string>;
 
+/** How the boards look: 1 is the 8-bit one, 2 the Gameboy one. */
+export const LOOKS = ['8bit', 'gameboy'] as const;
+export type Look = (typeof LOOKS)[number];
+
 export type Settings = {
   name: string;
+  look: Look;
   showGhost: boolean;
   keys: KeyBindings;
 };
@@ -31,7 +36,12 @@ export const DEFAULT_KEYS: KeyBindings = {
   hold: 'c',
 };
 
-const DEFAULTS: Settings = { name: 'guest', showGhost: true, keys: DEFAULT_KEYS };
+const DEFAULTS: Settings = {
+  name: 'guest',
+  look: '8bit',
+  showGhost: true,
+  keys: DEFAULT_KEYS,
+};
 const STORAGE_KEY = 'tetris-battle.settings';
 
 /** Escape pauses the game, so it cannot be bound to a move. */

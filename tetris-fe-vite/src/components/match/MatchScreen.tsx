@@ -6,6 +6,7 @@ import { OPPONENT_PALETTE } from '@/game/renderer';
 import { useBattleSession } from '@/hooks/useBattleSession';
 import { useEngine } from '@/hooks/useEngine';
 import { useRooms } from '@/hooks/useRooms';
+import { useSettings } from '@/hooks/useSettings';
 import BoardCanvas from './BoardCanvas';
 import BoardDialog from './BoardDialog';
 import MatchDialog from './MatchDialog';
@@ -13,6 +14,7 @@ import PlayerName from './PlayerName';
 import PlayerSide from './PlayerSide';
 
 export default function MatchScreen({ roomId }: { roomId: string }) {
+  const { look } = useSettings();
   const [playerId] = useState(getPlayerId);
   const { engine, opponent, socket } = useBattleSession(matchUrl(roomId, playerId));
   const phase = useEngine(engine, engine.getPhase);
@@ -46,7 +48,9 @@ export default function MatchScreen({ roomId }: { roomId: string }) {
         >
           {hasOpponentLeft && <BoardDialog title="Gone" text="The other player left the room." />}
         </BoardCanvas>
-        <Controls className="mt-4 min-w-[252px] gap-y-1.5" />
+        <Controls
+          className={`mt-4 min-w-[252px] gap-y-1.5 ${look === 'gameboy' ? 'sm:hidden' : ''}`}
+        />
       </section>
     </div>
   );

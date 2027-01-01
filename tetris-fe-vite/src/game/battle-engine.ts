@@ -38,7 +38,11 @@ export type FrameHistory = {
 };
 
 /** Counted for display only. The rules never read them. */
-export type BattleStats = { lines: number; pieces: number };
+export type BattleStats = { lines: number; pieces: number; score: number };
+
+/** 100 for one line, 200 a line for more at once. */
+const scoreFor = (lines: number) => (lines > 1 ? lines * 200 : lines * 100);
+const LINES_PER_LEVEL = 10;
 
 export type BattlePhase = 'idle' | 'playing' | 'paused' | 'over';
 
@@ -68,7 +72,7 @@ export class BattleEngine extends Emitter {
   private gravityTimer = 0;
   private lockTimer = 0;
   private onGround = false;
-  private stats: BattleStats = { lines: 0, pieces: 0 };
+  private stats: BattleStats = { lines: 0, pieces: 0, score: 0 };
   private dropSpeed: number = DropSpeed.DropLevel(LEVEL);
 
   // Inputs. Replay has its own buffer so it never touches keys pressed meanwhile.
@@ -96,6 +100,9 @@ export class BattleEngine extends Emitter {
   getMilliseconds = () => Math.round(this.frameCounter * TICK_INTERVAL_MS);
   getLines = () => this.stats.lines;
   getPieces = () => this.stats.pieces;
+  getScore = () => this.stats.score;
+  /** Display only for now: the drop speed stays the same at every level. */
+  getLevel = () => 1 + Math.floor(this.stats.lines / LINES_PER_LEVEL);
   /** The n-th upcoming piece, 1 being the next one. 0 when there is none yet. */
   getNext = (n: number): Tetromino | 0 => {
     const { listBlock, blockIndex } = this.prediction.state;
@@ -391,9 +398,11 @@ export class BattleEngine extends Emitter {
 
     const committedBoard = structuredClone(state.board);
     applyBlockOnBoard(committedBoard, landingRow, state.cCol, state.activeBlock!);
+    const cleared = countFullRows(committedBoard);
     this.stats = {
-      lines: this.stats.lines + countFullRows(committedBoard),
+      lines: this.stats.lines + cleared,
       pieces: this.stats.pieces + 1,
+      score: this.stats.score + scoreFor(cleared),
     };
     this.prediction.applyAction({ type: 'commit', payload: { committedBoard } });
     this.checkGameOver();
