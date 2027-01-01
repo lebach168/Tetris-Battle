@@ -4,6 +4,7 @@
   --color-ground: #dde7ea;
   --color-ground-deep: #ccd9dd;
   --color-surface: #f3f7f7;
+  --color-field: #ffffff;
   --color-ink: #34454f;
   --color-ink-soft: #566872;
   --color-line: #8da0a9;
@@ -43,16 +44,52 @@ body {
   font-family: var(--font-sans);
 }
 
-/* Style 2. Recolours whatever is inside, dialogs over the board included. */
+/* Style 2. main.tsx puts the chosen style on <html>, so this covers the whole site. */
 [data-look='gameboy'] {
   --color-surface: #e1eeb0;
-  --color-ground: #cbd99a;
-  --color-ground-deep: #b9c886;
+  --color-field: #f3f9d8;
+  --color-ground: #c6d295;
+  --color-ground-deep: #b3c17e;
   --color-ink: #191919;
   --color-ink-soft: #304550;
   --color-line: #304550;
+  --color-butter: #f0d765;
+  --color-butter-deep: #e4c94c;
+  --color-you: #70b3f5;
+  --color-opp: #ff7666;
+  --font-sans: 'Ubuntu', system-ui, sans-serif;
   --font-pixel: 'Ubuntu', system-ui, sans-serif;
   --on-board: var(--color-ink);
+
+  /* Dark, like the side panels of the console. */
+  .site-header {
+    --color-ink: #e1eeb0;
+    --color-line: #7d8b5c;
+    background: #191919;
+    color: var(--color-ink);
+    border-color: #304550;
+  }
+
+  /* Rounded corners in place of pixel-cut ones. */
+  .notch {
+    clip-path: none;
+    border-radius: 5px;
+  }
+
+  /* A pale box with a line drawn just inside its edge. */
+  .panel,
+  .stat {
+    background: var(--color-surface);
+    border-radius: 5px;
+    outline: 3px solid var(--color-line);
+    outline-offset: -7px;
+  }
+  .panel {
+    padding: 7px;
+  }
+  .stat {
+    padding: 10px 14px;
+  }
 }
 
 /* The console is two boards wide: a board with a half-board panel on each side. */

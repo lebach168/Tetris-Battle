@@ -14,7 +14,7 @@ export default function TextField({
       </label>
       <input
         id={id}
-        className="h-11 w-full border-[3px] border-line bg-white px-3 placeholder:text-ink-soft focus:border-ink focus:outline-none"
+        className="h-11 w-full border-[3px] border-line bg-field px-3 placeholder:text-ink-soft focus:border-ink focus:outline-none"
         {...props}
       />
     </div>

@@ -38,7 +38,7 @@ export default function BoardCanvas({
     [source, palette],
   );
   return (
-    <div data-look={look} className={`relative w-fit ${framed ? FRAMES[look] : ''}`}>
+    <div className={`relative w-fit ${framed ? FRAMES[look] : ''}`}>
       <GameCanvas
         draw={draw}
         subscribe={source.subscribe}

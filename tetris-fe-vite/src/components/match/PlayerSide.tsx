@@ -30,6 +30,14 @@ function Clock({ engine }: { engine: BattleEngine }) {
   return <Stat title="Time">{formatClock(seconds)}</Stat>;
 }
 
+function Score({ engine }: { engine: BattleEngine }) {
+  return <Stat title="Score">{useEngine(engine, engine.getScore)}</Stat>;
+}
+
+function Level({ engine }: { engine: BattleEngine }) {
+  return <Stat title="Level">{useEngine(engine, engine.getLevel)}</Stat>;
+}
+
 function Lines({ engine, goal }: { engine: BattleEngine; goal?: number }) {
   const lines = useEngine(engine, engine.getLines);
   return (
@@ -75,9 +83,11 @@ export default function PlayerSide({
   }
   return (
     <section aria-label="Your side" className="flex gap-3 sm:gap-5">
-      <div className="flex flex-col gap-6">
+      <div className="flex w-20 shrink-0 flex-col gap-4 sm:w-[108px]">
         <HoldBox engine={engine} />
         <Clock engine={engine} />
+        <Score engine={engine} />
+        <Level engine={engine} />
         <Lines engine={engine} goal={goal} />
         {(phase === 'playing' || isPaused) && (
           <Button
