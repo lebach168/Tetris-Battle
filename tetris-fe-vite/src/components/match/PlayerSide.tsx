@@ -6,10 +6,12 @@ import { PAUSE_KEY } from '@/game/settings';
 import type { Tetromino } from '@/game/tetris';
 import { useEngine } from '@/hooks/useEngine';
 import { useSettings } from '@/hooks/useSettings';
+import { formatClock } from '@/utils/format';
 import BoardCanvas from './BoardCanvas';
 import GameboySide from './GameboySide';
 import PieceBox from './PieceBox';
 import PlayerName from './PlayerName';
+import Stat from './Stat';
 
 function HoldBox({ engine }: { engine: BattleEngine }) {
   const hold = useEngine(engine, engine.getHold);
@@ -23,22 +25,9 @@ function NextBox({ engine }: { engine: BattleEngine }) {
   return <PieceBox title="Next" pieces={[first, second, third]} />;
 }
 
-function Stat({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="font-pixel">
-      <h2 className="text-lg leading-6">{title}</h2>
-      <p className="text-[32px] leading-10 tabular-nums">{children}</p>
-    </div>
-  );
-}
-
 function Clock({ engine }: { engine: BattleEngine }) {
   const seconds = useEngine(engine, engine.getSeconds);
-  return (
-    <Stat title="Time">
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-    </Stat>
-  );
+  return <Stat title="Time">{formatClock(seconds)}</Stat>;
 }
 
 function Lines({ engine, goal }: { engine: BattleEngine; goal?: number }) {

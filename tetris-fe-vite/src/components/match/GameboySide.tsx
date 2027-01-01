@@ -4,6 +4,7 @@ import { drawPiece, PLAYER_PALETTE } from '@/game/renderer';
 import { ReverseTetrominoMap, type Tetromino } from '@/game/tetris';
 import { useControls } from '@/hooks/useControls';
 import { useEngine } from '@/hooks/useEngine';
+import { formatClock } from '@/utils/format';
 import BoardCanvas from './BoardCanvas';
 import GameCanvas from './GameCanvas';
 
@@ -95,11 +96,7 @@ function Next({ engine }: { engine: BattleEngine }) {
 
 function Time({ engine }: { engine: BattleEngine }) {
   const seconds = useEngine(engine, engine.getSeconds);
-  return (
-    <StatBox label="Time">
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-    </StatBox>
-  );
+  return <StatBox label="Time">{formatClock(seconds)}</StatBox>;
 }
 
 function ControlList() {

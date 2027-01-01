@@ -16,6 +16,8 @@ import { Route as RoomRouteImport } from './routes/room'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SoloRouteImport } from './routes/solo'
 import { Route as MatchIdRouteImport } from './routes/match/$id'
+import { Route as ReplaysIndexRouteImport } from './routes/replays/index'
+import { Route as ReplaysIdRouteImport } from './routes/replays/$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +54,16 @@ const MatchIdRoute = MatchIdRouteImport.update({
   path: '/match/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReplaysIndexRoute = ReplaysIndexRouteImport.update({
+  id: '/replays/',
+  path: '/replays/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReplaysIdRoute = ReplaysIdRouteImport.update({
+  id: '/replays/$id',
+  path: '/replays/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +73,8 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/solo': typeof SoloRoute
   '/match/$id': typeof MatchIdRoute
+  '/replays/$id': typeof ReplaysIdRoute
+  '/replays/': typeof ReplaysIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +84,8 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/solo': typeof SoloRoute
   '/match/$id': typeof MatchIdRoute
+  '/replays/$id': typeof ReplaysIdRoute
+  '/replays': typeof ReplaysIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,13 +96,32 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/solo': typeof SoloRoute
   '/match/$id': typeof MatchIdRoute
+  '/replays/$id': typeof ReplaysIdRoute
+  '/replays/': typeof ReplaysIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/about' | '/login' | '/room' | '/settings' | '/solo' | '/match/$id'
+    | '/'
+    | '/about'
+    | '/login'
+    | '/room'
+    | '/settings'
+    | '/solo'
+    | '/match/$id'
+    | '/replays/$id'
+    | '/replays/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/about' | '/login' | '/room' | '/settings' | '/solo' | '/match/$id'
+  to:
+    | '/'
+    | '/about'
+    | '/login'
+    | '/room'
+    | '/settings'
+    | '/solo'
+    | '/match/$id'
+    | '/replays/$id'
+    | '/replays'
   id:
     | '__root__'
     | '/'
@@ -96,6 +131,8 @@ export interface FileRouteTypes {
     | '/settings'
     | '/solo'
     | '/match/$id'
+    | '/replays/$id'
+    | '/replays/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -106,6 +143,8 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SoloRoute: typeof SoloRoute
   MatchIdRoute: typeof MatchIdRoute
+  ReplaysIdRoute: typeof ReplaysIdRoute
+  ReplaysIndexRoute: typeof ReplaysIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -159,6 +198,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MatchIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/replays/': {
+      id: '/replays/'
+      path: '/replays'
+      fullPath: '/replays/'
+      preLoaderRoute: typeof ReplaysIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/replays/$id': {
+      id: '/replays/$id'
+      path: '/replays/$id'
+      fullPath: '/replays/$id'
+      preLoaderRoute: typeof ReplaysIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -170,6 +223,8 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SoloRoute: SoloRoute,
   MatchIdRoute: MatchIdRoute,
+  ReplaysIdRoute: ReplaysIdRoute,
+  ReplaysIndexRoute: ReplaysIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
