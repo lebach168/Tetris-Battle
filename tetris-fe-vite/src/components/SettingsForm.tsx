@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import GameCanvas from '@/components/match/GameCanvas';
 import Button from '@/components/ui/Button';
 import Panel from '@/components/ui/Panel';
 import TextField from '@/components/ui/TextField';
 import { fitName } from '@/game/player';
+import { drawPiece, PLAYER_PALETTE } from '@/game/renderer';
 import {
   type Action,
   ACTION_LABELS,
   ACTIONS,
   DEFAULT_KEYS,
   keyLabel,
+  type Look,
+  LOOKS,
   normalizeKey,
   PAUSE_KEY,
   settings,
@@ -31,6 +35,44 @@ function NameField() {
       }}
       onBlur={() => setName(settings.get().name)}
     />
+  );
+}
+
+const LOOK_NAMES: Record<Look, string> = {
+  '8bit': 'Style 1: 8-bit',
+  gameboy: 'Style 2: Gameboy',
+};
+
+const T_PIECE = 3;
+const noUpdates = () => () => {};
+
+function LookOption({ look }: { look: Look }) {
+  const isChosen = useSettings().look === look;
+  const draw = useCallback(
+    (ctx: CanvasRenderingContext2D) => drawPiece(ctx, T_PIECE, PLAYER_PALETTE, look),
+    [look],
+  );
+  return (
+    <label
+      className={`cursor-pointer border-[3px] bg-surface p-3 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink ${isChosen ? 'border-ink' : 'border-line'}`}
+    >
+      <GameCanvas
+        draw={draw}
+        subscribe={noUpdates}
+        label={`A piece in ${LOOK_NAMES[look]}`}
+        className="aspect-[5/3] w-36"
+      />
+      <span className="mt-2.5 flex items-center gap-2">
+        <input
+          type="radio"
+          name="look"
+          className="size-4 accent-ink"
+          checked={isChosen}
+          onChange={() => settings.update({ look })}
+        />
+        {LOOK_NAMES[look]}
+      </span>
+    </label>
   );
 }
 
@@ -82,6 +124,14 @@ export default function SettingsForm() {
 
       <div className="mt-8 flex flex-col gap-6">
         <NameField />
+        <fieldset>
+          <legend className="mb-1.5">Game style</legend>
+          <div className="flex flex-wrap gap-3">
+            {LOOKS.map((look) => (
+              <LookOption key={look} look={look} />
+            ))}
+          </div>
+        </fieldset>
         <label className="flex w-fit cursor-pointer items-center gap-3">
           <input
             type="checkbox"

@@ -1,6 +1,7 @@
 import '@fontsource-variable/pixelify-sans';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ubuntu/400.css';
 import { createRootRoute, Outlet } from '@tanstack/react-router';
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools';
 import CrashPage from '@/components/CrashPage';

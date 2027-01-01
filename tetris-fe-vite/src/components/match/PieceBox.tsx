@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { drawPiece, type Palette, PLAYER_PALETTE } from '@/game/renderer';
 import type { Tetromino } from '@/game/tetris';
+import { useSettings } from '@/hooks/useSettings';
 import GameCanvas from './GameCanvas';
 
 const PIECE_NAMES = ['empty', 'I', 'O', 'T', 'Z', 'L', 'S', 'J'];
@@ -32,10 +33,12 @@ export default function PieceBox({
   pieces: Array<Tetromino | 0>;
   palette?: Palette;
 }) {
+  const { look } = useSettings();
+  const frame = look === 'gameboy' ? 'border-[#191919]' : 'border-ink-soft';
   return (
     <section aria-label={title}>
       <h2 className="mb-2.5 font-pixel text-lg leading-7">{title}</h2>
-      <div className="w-20 border-[6px] border-ink-soft bg-black sm:w-[108px]">
+      <div className={`w-20 border-[6px] bg-black sm:w-[108px] ${frame}`}>
         {pieces.map((piece, i) => (
           <Piece key={i} piece={piece} palette={palette} />
         ))}

@@ -10,6 +10,7 @@ import { drawBoard, OPPONENT_PALETTE, type Palette, PLAYER_PALETTE } from '@/gam
 import { TICKS_PER_SECOND } from '@/game/replay/simulator';
 import type { ReplaySummary } from '@/game/replay/types';
 import { VISIBLE_HEIGHT } from '@/game/tetris';
+import { useSettings } from '@/hooks/useSettings';
 import { formatClock, formatDate } from '@/utils/format';
 
 const RESULTS = ['All', 'Won', 'Lost'] as const;
@@ -19,6 +20,8 @@ type Result = (typeof RESULTS)[number];
 const noUpdates = () => () => {};
 
 function FinalBoard({ cells, palette }: { cells: number[][]; palette: Palette }) {
+  const { look } = useSettings();
+  const frame = look === 'gameboy' ? 'border-[#191919]' : 'border-ink-soft';
   const draw = useCallback(
     (ctx: CanvasRenderingContext2D) => {
       const board = cells.map((row) => row.map((value) => ({ value })));
@@ -27,7 +30,7 @@ function FinalBoard({ cells, palette }: { cells: number[][]; palette: Palette })
     [cells, palette],
   );
   return (
-    <div className="border-[3px] border-t-0 border-ink-soft bg-black">
+    <div className={`border-[3px] border-t-0 bg-black ${frame}`}>
       <GameCanvas
         draw={draw}
         subscribe={noUpdates}

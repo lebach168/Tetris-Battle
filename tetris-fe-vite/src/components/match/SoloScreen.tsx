@@ -6,6 +6,7 @@ import { buttonClass } from '@/components/ui/button-class';
 import { formatTime, getSoloBest } from '@/game/records';
 import { SOLO_GOAL, SoloSession } from '@/game/solo-session';
 import { useEngine } from '@/hooks/useEngine';
+import { useSettings } from '@/hooks/useSettings';
 import BoardDialog from './BoardDialog';
 import PlayerSide from './PlayerSide';
 import ResultStats from './ResultStats';
@@ -21,7 +22,7 @@ function SoloDialog({ session, onRestart }: { session: SoloSession; onRestart: (
     return (
       <p
         role="status"
-        className="absolute inset-0 flex items-center justify-center font-pixel text-9xl text-white"
+        className="absolute inset-0 flex items-center justify-center font-pixel text-9xl text-(--on-board)"
       >
         {countdown}
       </p>
@@ -56,6 +57,7 @@ function SoloDialog({ session, onRestart }: { session: SoloSession; onRestart: (
 
 function SoloGame({ onRestart }: { onRestart: () => void }) {
   const [session] = useState(() => new SoloSession());
+  const { look } = useSettings();
   const [best] = useState(getSoloBest);
   useEffect(() => session.open(), [session]);
 
@@ -70,7 +72,7 @@ function SoloGame({ onRestart }: { onRestart: () => void }) {
         <p className="mt-2 text-ink-soft">
           {best === null ? 'No best time yet.' : `Best time: ${formatTime(best)}`}
         </p>
-        <Controls className="mt-6 gap-y-2" />
+        <Controls className={`mt-6 gap-y-2 ${look === 'gameboy' ? 'sm:hidden' : ''}`} />
       </section>
     </div>
   );
