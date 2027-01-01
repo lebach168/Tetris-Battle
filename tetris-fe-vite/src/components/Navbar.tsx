@@ -22,7 +22,7 @@ function NavLink({
 
 export default function Navbar() {
   return (
-    <header className="border-b-[3px] border-line">
+    <header className="site-header border-b-[3px] border-line">
       <nav className="flex flex-wrap items-center justify-between gap-x-3 sm:gap-x-7 px-4 py-2 sm:px-8">
         <div className="contents sm:flex sm:items-center sm:gap-x-7">
           <Link

@@ -135,7 +135,6 @@ export default function GameboySide({
   return (
     <section
       aria-label="Your side"
-      data-look="gameboy"
       className="gameboy flex w-fit border-[3px] border-line font-pixel text-ink"
     >
       <div className={`${PANEL} gap-16 py-20`}>

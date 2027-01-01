@@ -9,7 +9,7 @@ export default function Panel({
   className?: string;
 }) {
   return (
-    <div className={`notch bg-line p-[3px] ${className}`}>
+    <div className={`panel notch bg-line p-[3px] ${className}`}>
       <div className="notch h-full bg-surface p-4">{children}</div>
     </div>
   );
