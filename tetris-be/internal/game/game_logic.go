@@ -26,6 +26,21 @@ type BoardState struct {
 	b2b    string //back to back
 	send   int
 	cancel int
+
+	//for display only, counted like the frontend does
+	lines  int
+	pieces int
+	score  int
+}
+
+func (bs *BoardState) countPiece(lines int) {
+	bs.pieces++
+	bs.lines += lines
+	if lines > 1 {
+		bs.score += lines * 200
+	} else {
+		bs.score += lines * 100
+	}
 }
 
 func NewBoardState(board [][]int, blockIndex int, block Block, holdBlock int, cRow, cCol int, canHold bool,
@@ -264,6 +279,10 @@ func PropagateState(previous *BoardState, bs *BoardState) {
 	bs.combo = previous.combo
 	bs.send = previous.send
 	bs.cancel = previous.cancel
+
+	bs.lines = previous.lines
+	bs.pieces = previous.pieces
+	bs.score = previous.score
 }
 
 func ApplyInputBuffer(listBlock []int, bs *BoardState, input InputBuffer) {

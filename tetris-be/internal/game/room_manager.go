@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -28,15 +29,21 @@ type PlayerDTO struct {
 }
 
 func (r *Room) ToDTO() RoomDTO {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
 	dto := RoomDTO{
 		ID: r.ID,
 	}
 
-	for _, pConn := range r.PlayerConns {
-		dto.Players = append(dto.Players, PlayerDTO{ID: pConn.ID})
+	ids := r.connectedIDs()
+	if r.game != nil {
+		// A player who lost the connection keeps their seat until the match ends.
+		for _, id := range r.game.PlayerIDs() {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	for _, id := range ids {
+		dto.Players = append(dto.Players, PlayerDTO{ID: id})
 	}
 
 	return dto
@@ -93,10 +100,11 @@ func (i *InMemoryRoomManager) CreateRoom(key string) (RoomDTO, error) {
 }
 
 func (i *InMemoryRoomManager) CreateMockRoom(id string) error {
-	if _, ok := i.Rooms[id]; ok {
+	i.mu.Lock()
+	if i.exists(id) {
+		i.mu.Unlock()
 		return nil
 	}
-	i.mu.Lock()
 	closeRoom := func() {
 		i.mu.Lock()
 		defer i.mu.Unlock()
@@ -115,8 +123,11 @@ func (i *InMemoryRoomManager) CreateMockRoom(id string) error {
 func (i *InMemoryRoomManager) AddPlayer(pConn *PlayerConn) {
 	//join thông qua send vào goroutine room.listenAndServe()
 	room := pConn.r
-	room.join <- pConn
-
+	select {
+	case room.join <- pConn:
+	case <-room.stop:
+		pConn.conn.Close() // the client tries again and gets a new room
+	}
 }
 
 func (i *InMemoryRoomManager) JoinRoom(roomID string, key string) (RoomDTO, error) {

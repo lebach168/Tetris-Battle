@@ -13,17 +13,33 @@ export default function MatchDialog({
   engine,
   connection,
   roomId,
+  playerId,
   opponentName,
 }: {
   engine: BattleEngine;
   connection: SocketStatus;
   roomId: string;
+  playerId: string;
   /** Null while the other seat is empty. */
   opponentName: string | null;
 }) {
   const phase = useEngine(engine, engine.getPhase);
+  const isSyncing = useEngine(engine, engine.isSyncing);
+  const winner = useEngine(engine, engine.getWinner);
 
-  if (phase === 'playing') return null;
+  if (connection === 'closed' && phase !== 'over') {
+    return (
+      <BoardDialog title="No connection" text="The game server did not answer.">
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+      </BoardDialog>
+    );
+  }
+  if (connection === 'connecting' && (phase === 'playing' || phase === 'paused')) {
+    return <BoardDialog title="Reconnecting" text="The match goes on meanwhile." />;
+  }
+  if (phase === 'playing') {
+    return isSyncing ? <BoardDialog title="Syncing" text="Catching up with the match." /> : null;
+  }
   if (phase === 'paused') {
     return (
       <BoardDialog title="Paused" text="The match is on hold.">
@@ -35,8 +51,12 @@ export default function MatchDialog({
     );
   }
   if (phase === 'over') {
+    const hasWon = winner === playerId;
     return (
-      <BoardDialog title="You lost" text="Your stack reached the top.">
+      <BoardDialog
+        title={hasWon ? 'You won' : 'You lost'}
+        text={`${hasWon ? 'Their' : 'Your'} stack reached the top.`}
+      >
         <ResultStats engine={engine} />
         <Link to="/room" className={buttonClass()}>
           Back to rooms
@@ -46,13 +66,6 @@ export default function MatchDialog({
   }
   if (connection === 'connecting') {
     return <BoardDialog title="Connecting" text="Looking for the game server." />;
-  }
-  if (connection === 'closed') {
-    return (
-      <BoardDialog title="No connection" text="The game server did not answer.">
-        <Button onClick={() => window.location.reload()}>Try again</Button>
-      </BoardDialog>
-    );
   }
   if (opponentName === null) {
     return (

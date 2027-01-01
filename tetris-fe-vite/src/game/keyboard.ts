@@ -35,12 +35,18 @@ export function listenToKeyboard(buffer: InputBuffer): () => void {
   const onKeyUp = (event: KeyboardEvent) => {
     if (normalizeKey(event.key) === keys.down) buffer.downOff = true;
   };
+  // The key goes up in another window, where we never hear about it.
+  const onBlur = () => {
+    buffer.downOff = true;
+  };
 
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
   return () => {
     document.removeEventListener('keydown', onKeyDown);
     document.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onBlur);
     clearInputBuffer(buffer);
   };
 }

@@ -46,9 +46,11 @@ export class GameSocket extends Emitter {
     ws.onclose = (event) => {
       if (this.socket !== ws) return; // closed on purpose, or already replaced
       this.socket = null;
-      if (event.code !== 1000 && this.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+      // Nobody is looking at a hidden tab, so it does not use up its attempts.
+      const canRetry = document.hidden || this.reconnectAttempts < MAX_RECONNECT_ATTEMPTS;
+      if (event.code !== 1000 && canRetry) {
         const delay = Math.min(1000 * 2 ** this.reconnectAttempts, 10000);
-        this.reconnectAttempts++;
+        if (!document.hidden) this.reconnectAttempts++;
         this.setStatus('connecting');
         this.reconnectTimeout = setTimeout(() => this.connect(), delay);
       } else {
@@ -56,6 +58,17 @@ export class GameSocket extends Emitter {
       }
     };
   }
+
+  /** Connects at once instead of waiting for the next attempt, or for one that hangs. */
+  retryNow = () => {
+    if (this.status !== 'open') this.reconnect();
+  };
+
+  /** Drops the connection, if any, and makes a new one. */
+  reconnect = () => {
+    this.close();
+    this.connect();
+  };
 
   close() {
     if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);

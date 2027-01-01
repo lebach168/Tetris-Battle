@@ -36,7 +36,7 @@ func NewQueue(cap int) *FrameQueue {
 
 func (q *FrameQueue) Get(frame int) (*BoardState, error) {
 	diff := frame - q.simFrame
-	if diff > q.cap/2 || diff < -q.cap/2 {
+	if frame < 0 || diff > q.cap/2 || diff < -q.cap/2 {
 		return nil, errors.New("out of range")
 	}
 	return q.data[frame%q.cap], nil

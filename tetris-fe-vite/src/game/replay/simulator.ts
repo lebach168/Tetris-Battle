@@ -70,7 +70,7 @@ export class Simulator {
     if (keys.includes('left')) press('left');
     if (keys.includes('right')) press('right');
     if (keys.includes('rotate')) press('rotate_right');
-    if (keys.includes('rrotate')) press('rotate_left');
+    else if (keys.includes('rrotate')) press('rotate_left');
     if (keys.includes('down')) this.dropSpeed = DropSpeed.SoftDrop;
     if (keys.includes('downOff')) this.dropSpeed = DropSpeed.DropLevel(LEVEL);
     if (keys.includes('hold')) press('hold');
